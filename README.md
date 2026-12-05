@@ -94,7 +94,13 @@ Butonul **„Prag optim automat (planta + maturitate)”** din aplicația Publis
 
 ## 5. Instalare și rulare
 
-### Dependențe
+### Varianta 0 — Executabile Windows standalone (`dist/*.exe`, fără instalare Python)
+
+În folderul `dist/` sunt incluse executabilele precompilate:
+- `dist/porneste_tot_local.exe` — pornește automat `broker_local.exe` și toate cele 4 aplicații GUI
+- `dist/broker_local.exe`, `dist/student1_publisher_senzori.exe`, `dist/student2_sub_irigare.exe`, `dist/student3_sub_monitor.exe`, `dist/student4_sub_istoric.exe` — pot fi copiate direct pe laptopurile colegilor pentru rulare în LAN
+
+### Dependențe (pentru rulare din surse `.py`)
 
 ```powershell
 pip install -r requirements.txt
