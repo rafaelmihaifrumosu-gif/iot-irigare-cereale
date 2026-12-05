@@ -14,6 +14,7 @@ from common.mqtt_config import (
     create_mqtt_client,
     parse_telemetry_payload,
 )
+from broker_local import EmbeddedBrokerRunner, get_local_lan_ip
 
 
 def configure_style(root: tk.Tk) -> ttk.Style:
@@ -101,6 +102,7 @@ class MqttConnectionBar(ttk.LabelFrame):
         topic_label: str,
         on_connect_click: Callable[[str, int, str], None],
         on_disconnect_click: Callable[[], None],
+        default_host_broker: bool = False,
     ) -> None:
         super().__init__(parent, text="Conexiune Broker MQTT (LAN)", padding=(12, 8))
         self._on_connect = on_connect_click
@@ -109,6 +111,13 @@ class MqttConnectionBar(ttk.LabelFrame):
         self.host_var = tk.StringVar(value=DEFAULT_BROKER_HOST)
         self.port_var = tk.StringVar(value=str(DEFAULT_BROKER_PORT))
         self.topic_var = tk.StringVar(value=default_topic)
+        self.host_broker_var = tk.BooleanVar(value=default_host_broker)
+        self.broker_runner = EmbeddedBrokerRunner()
+        self.broker_info_var = tk.StringVar(
+            value=f"IP LAN acest laptop: {get_local_lan_ip()} (porneste broker la Conectare)"
+            if default_host_broker
+            else f"Broker local: dezactivat (IP LAN acest laptop: {get_local_lan_ip()})"
+        )
 
         ttk.Label(self, text="IP Broker:").grid(row=0, column=0, sticky="w", padx=(0, 4))
         ttk.Entry(self, textvariable=self.host_var, width=16).grid(row=0, column=1, padx=(0, 10))
@@ -135,7 +144,48 @@ class MqttConnectionBar(ttk.LabelFrame):
             pady=4,
         )
         self.status_badge.grid(row=0, column=8, sticky="e")
+
+        broker_row = ttk.Frame(self)
+        broker_row.grid(row=1, column=0, columnspan=9, sticky="ew", pady=(6, 0))
+        ttk.Checkbutton(
+            broker_row,
+            text="Gazduieste broker MQTT local pe acest laptop (0.0.0.0)",
+            variable=self.host_broker_var,
+            command=self._on_broker_toggle,
+        ).pack(side="left")
+        ttk.Label(broker_row, textvariable=self.broker_info_var, foreground="#0369a1", font=("Segoe UI", 8, "bold")).pack(
+            side="right"
+        )
+
         self.columnconfigure(5, weight=1)
+
+    def _on_broker_toggle(self) -> None:
+        if not self.host_broker_var.get():
+            self.stop_embedded_broker()
+        else:
+            self.broker_info_var.set(f"IP LAN acest laptop: {get_local_lan_ip()} (porneste broker la Conectare)")
+
+    def ensure_broker_if_requested(self, port: int) -> bool:
+        """Porneste brokerul integrat daca bifa este activa; returneaza False doar la eroare fatala."""
+        if not self.host_broker_var.get():
+            self.stop_embedded_broker()
+            return True
+        status, msg = self.broker_runner.start(port=port)
+        if status == "error":
+            self.broker_info_var.set(msg)
+            messagebox.showerror("Eroare broker MQTT local", msg)
+            return False
+        self.broker_info_var.set(msg)
+        return True
+
+    def stop_embedded_broker(self) -> None:
+        """Opreste brokerul integrat daca a fost pornit de aceasta aplicatie."""
+        if self.broker_runner.is_running:
+            self.broker_runner.stop()
+        if self.host_broker_var.get():
+            self.broker_info_var.set(f"IP LAN acest laptop: {get_local_lan_ip()} (porneste broker la Conectare)")
+        else:
+            self.broker_info_var.set(f"Broker local: dezactivat (IP LAN acest laptop: {get_local_lan_ip()})")
 
     def _handle_connect(self) -> None:
         host = self.host_var.get().strip() or DEFAULT_BROKER_HOST
@@ -185,6 +235,10 @@ class MqttSubscriberSession:
         topic = topic.strip() or "ferma/cereale/#"
         self.disconnect(silent=True)
 
+        if not self.conn_bar.ensure_broker_if_requested(port):
+            self.conn_bar.set_connected(False)
+            return
+
         client_id = f"{self.client_prefix}_{random.randint(1000, 9999)}"
         self.client = create_mqtt_client(client_id)
 
@@ -226,6 +280,7 @@ class MqttSubscriberSession:
                 pass
             self.client = None
         self.connected = False
+        self.conn_bar.stop_embedded_broker()
         self.conn_bar.set_connected(False)
         if not silent and self.on_status_cb:
             self.on_status_cb("Deconectat de la broker.")

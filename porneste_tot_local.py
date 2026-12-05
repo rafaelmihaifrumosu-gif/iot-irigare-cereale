@@ -41,9 +41,13 @@ def main() -> None:
 
     try:
         if not is_port_open("127.0.0.1", 1883):
-            print("Pornesc brokerul MQTT local (broker_local)...")
-            procs.append(_launch_target("broker_local"))
-            time.sleep(0.8)
+            broker_target = os.path.join(BASE_DIR, "broker_local.exe" if IS_FROZEN else "broker_local.py")
+            if os.path.exists(broker_target):
+                print("Pornesc brokerul MQTT local (broker_local)...")
+                procs.append(_launch_target("broker_local"))
+                time.sleep(0.8)
+            else:
+                print("Brokerul separat lipseste; Student 1 va gazdui brokerul integrat la conectare.")
         else:
             print("Portul 1883 este deja activ; folosesc brokerul existent.")
 

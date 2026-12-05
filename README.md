@@ -10,7 +10,7 @@ Sistem software distribuit în **Python 3.11+ / 3.13** (**Tkinter + Matplotlib +
 - **Interfață grafică pe ambele părți:**
   - **Publisher-ul** permite configurarea pragurilor de umiditate/caniculă, tipului de cultură și stadiului de maturitate per parcelă, condițiilor meteo (temperatură, precipitații, rezervor), tipului de sol și specificului transmisiei (manual/automat, interval, QoS 0/1).
   - **Fiecare Subscriber** are propriile controale GUI pentru specificul interogării (filtrare după parcelă și cultură, preluare praguri din Publisher sau override local, filtrare alerte, fereastră de eșantionare și metrică pe grafic).
-- **Testare flexibilă:** funcționează atât cu un broker **Mosquitto** în rețea locală, cât și cu brokerul Python pur inclus ([broker_local.py](broker_local.py)).
+- **Testare flexibilă & broker integrat:** fiecare aplicație include direct în bara de conexiune opțiunea **„Gazduieste broker MQTT local pe acest laptop (0.0.0.0)”** (activă implicit pe **Student 1 – Publisher**, debifată implicit pe **Studenții 2, 3 și 4**). La conectare, dacă portul `1883` este liber, aplicația pornește automat brokerul în fundal pe `0.0.0.0` și afișează IP-ul LAN al laptopului; dacă există deja un broker activ (ex. Mosquitto sau alt student), se conectează la el fără conflict de port. Opțional rămâne disponibil și `broker_local.py` standalone.
 
 ---
 
@@ -96,9 +96,11 @@ Butonul **„Prag optim automat (planta + maturitate)”** din aplicația Publis
 
 ### Varianta 0 — Executabile Windows standalone (`dist/*.exe`, fără instalare Python)
 
-În folderul `dist/` sunt incluse executabilele precompilate:
-- `dist/porneste_tot_local.exe` — pornește automat `broker_local.exe` și toate cele 4 aplicații GUI
-- `dist/broker_local.exe`, `dist/student1_publisher_senzori.exe`, `dist/student2_sub_irigare.exe`, `dist/student3_sub_monitor.exe`, `dist/student4_sub_istoric.exe` — pot fi copiate direct pe laptopurile colegilor pentru rulare în LAN
+În folderul `dist/` sunt incluse executabilele precompilate (cu broker MQTT integrat în fiecare aplicație):
+- `dist/student1_publisher_senzori.exe` — are bifa **„Gazduieste broker MQTT local pe acest laptop (0.0.0.0)”** activată implicit; pe Laptopul 1 pornește automat brokerul și afișează IP-ul LAN direct în interfață (nu mai este nevoie de `broker_local.exe` separat!)
+- `dist/student2_sub_irigare.exe`, `dist/student3_sub_monitor.exe`, `dist/student4_sub_istoric.exe` — bifa este debifată implicit; colegii introduc IP-ul afișat pe Laptopul 1 și apasă **Conecteaza**
+- `dist/porneste_tot_local.exe` — pornește dintr-un singur click toate cele 4 aplicații pe același laptop (primul student cu bifa activă găzduiește automat brokerul, restul se conectează la `127.0.0.1`)
+- `dist/broker_local.exe` — broker standalone opțional (pentru rulare dedicată din terminal sau mod headless)
 
 ### Dependențe (pentru rulare din surse `.py`)
 
@@ -112,23 +114,23 @@ pip install -r requirements.txt
 python porneste_tot_local.py
 ```
 
-### Varianta B — Rulare separată (5 terminale)
+### Varianta B — Rulare separată din surse (4 terminale)
 
 ```powershell
-python broker_local.py
 python student1_publisher_senzori.py
 python student2_sub_irigare.py
 python student3_sub_monitor.py
 python student4_sub_istoric.py
 ```
+*(Student 1 pornește automat brokerul integrat la conectare; dacă aveți deja Mosquitto pornit pe `:1883`, aplicațiile îl folosesc automat fără conflict de port.)*
 
 ### Varianta C — Rulare pe 4 laptopuri în rețea locală (LAN)
 
-1. Pe **Laptopul 1** (gazda brokerului):
-   - Porniți `python broker_local.py --host 0.0.0.0 --port 1883` (sau **Mosquitto** cu `listener 1883` și `allow_anonymous true`).
-   - Aflați IP-ul cu `ipconfig` (ex: `192.168.1.42`) și permiteți portul TCP `1883` în Windows Defender Firewall.
-2. Pe toate cele **4 laptopuri**:
-   - Fiecare student pornește scriptul propriu (`student1_...` – `student4_...`), introduce `192.168.1.42` în câmpul **IP Broker**, port `1883`, și apasă **Conecteaza**.
+1. Pe **Laptopul 1** (**Student 1 – Publisher**):
+   - Porniți `student1_publisher_senzori.exe` (sau `.py`). Bifa **„Gazduieste broker MQTT local pe acest laptop (0.0.0.0)”** este deja activată, iar în dreapta apare IP-ul LAN detectat (ex: `192.168.1.42`).
+   - La conectare, brokerul pornește automat în fundal pe `0.0.0.0:1883` (permiteți accesul în Windows Defender Firewall dacă vi se cere).
+2. Pe **Laptopurile 2, 3 și 4** (**Studenții 2, 3 și 4 – Subscriberi**):
+   - Lăsați bifa **debifată**, introduceți IP-ul afișat pe Laptopul 1 (`192.168.1.42`) în câmpul **IP Broker**, port `1883`, și apăsați **Conecteaza**.
 
 ---
 
@@ -136,7 +138,7 @@ python student4_sub_istoric.py
 
 - **Prezentare PowerPoint:** [docs/Prezentare_Proiect_Irigare_MQTT.pptx](docs/Prezentare_Proiect_Irigare_MQTT.pptx)
 - **Documentație Word:** [docs/Documentatie_Proiect_Irigare_MQTT.docx](docs/Documentatie_Proiect_Irigare_MQTT.docx)
-- **Testare automată (12 teste unitare, MQTT end-to-end și smoke-test GUI):**
+- **Testare automată (13 teste unitare, broker integrat, MQTT end-to-end și smoke-test GUI):**
 
 ```powershell
 python tests/test_protocol_and_logic.py -v

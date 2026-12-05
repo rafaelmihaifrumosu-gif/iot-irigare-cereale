@@ -71,6 +71,7 @@ class SensorPublisherApp:
             topic_label="Topic baza:",
             on_connect_click=self._connect_mqtt,
             on_disconnect_click=self._disconnect_mqtt,
+            default_host_broker=True,
         )
         self.conn_bar.pack(fill="x", pady=(0, 10))
 
@@ -482,6 +483,12 @@ class SensorPublisherApp:
 
     def _connect_mqtt(self, host: str, port: int, _topic: str) -> None:
         self._refresh_live_parcel_panel()
+        if not self.conn_bar.ensure_broker_if_requested(port):
+            self.conn_bar.set_connected(False)
+            return
+        if self.conn_bar.host_broker_var.get():
+            self._append_log(self.conn_bar.broker_info_var.get())
+
         client_id = f"pub_senzori_s1_{random.randint(1000, 9999)}"
         self.client = create_mqtt_client(client_id)
 
@@ -514,6 +521,7 @@ class SensorPublisherApp:
                 pass
             self.client = None
         self.connected = False
+        self.conn_bar.stop_embedded_broker()
         self.conn_bar.set_connected(False)
         self._append_log("Deconectat de la brokerul MQTT.")
 

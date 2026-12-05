@@ -14,7 +14,7 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
-from broker_local import LocalMqttBroker, topic_matches
+from broker_local import EmbeddedBrokerRunner, LocalMqttBroker, topic_matches
 from common.domain_logic import (
     IrrigationControllerState,
     ParcelSimulationState,
@@ -257,6 +257,24 @@ class EndToEndMqttFlowTests(unittest.TestCase):
         thread.join(timeout=2.0)
         loop.close()
 
+    def test_embedded_broker_runner_start_existing_and_stop(self) -> None:
+        port = 18884
+        runner1 = EmbeddedBrokerRunner()
+        runner2 = EmbeddedBrokerRunner()
+        try:
+            status1, _msg1 = runner1.start(port=port, host="127.0.0.1")
+            self.assertEqual(status1, "started")
+            self.assertTrue(runner1.is_running)
+
+            # Al doilea runner pe acelasi port detecteaza brokerul existent fara conflict
+            status2, _msg2 = runner2.start(port=port, host="127.0.0.1")
+            self.assertEqual(status2, "existing")
+            self.assertFalse(runner2.is_running)
+        finally:
+            runner2.stop()
+            runner1.stop()
+        self.assertFalse(runner1.is_running)
+
 
 class GuiSmokeTests(unittest.TestCase):
     """Verifica instantierea fara erori a celor 4 interfete grafice Tkinter."""
@@ -277,6 +295,10 @@ class GuiSmokeTests(unittest.TestCase):
                 win.withdraw()
                 app = app_cls(win)
                 win.update_idletasks()
+                if app_cls is SensorPublisherApp:
+                    self.assertTrue(app.conn_bar.host_broker_var.get())
+                else:
+                    self.assertFalse(app.conn_bar.host_broker_var.get())
                 if hasattr(app, "_on_mqtt_message"):
                     app._on_mqtt_message("ferma/cereale/parcela_a/telemetrie", sample)
                     win.update_idletasks()

@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import socket
+import threading
 from dataclasses import dataclass, field
 
 logging.basicConfig(level=logging.INFO, format="[%(asctime)s] %(message)s", datefmt="%H:%M:%S")
@@ -226,6 +228,110 @@ class LocalMqttBroker:
             topics.append(body[pos : pos + t_len].decode("utf-8", errors="replace"))
             pos += t_len
         return packet_id, topics
+
+
+def get_local_lan_ip() -> str:
+    """Detecteaza adresa IP locala din LAN pentru conectarea celorlalte laptopuri."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(0.3)
+            sock.connect(("8.8.8.8", 80))
+            ip = sock.getsockname()[0]
+            if ip and not ip.startswith("127."):
+                return ip
+    except OSError:
+        pass
+    try:
+        ip = socket.gethostbyname(socket.gethostname())
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    return "127.0.0.1"
+
+
+def is_broker_listening(port: int, host: str = "127.0.0.1") -> bool:
+    """Verifica rapid daca un broker MQTT asculta deja pe portul specificat."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(0.3)
+        return sock.connect_ex((host, port)) == 0
+
+
+class EmbeddedBrokerRunner:
+    """Ruleaza LocalMqttBroker intr-un thread separat pentru integrare directa in aplicatiile GUI."""
+
+    def __init__(self) -> None:
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
+        self._broker: LocalMqttBroker | None = None
+        self.running_port: int | None = None
+
+    @property
+    def is_running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive() and self._broker is not None
+
+    def start(self, port: int = 1883, host: str = "0.0.0.0") -> tuple[str, str]:
+        """Porneste brokerul local; returneaza ('started'|'existing'|'error', mesaj)."""
+        if self.is_running and self.running_port == port:
+            return "started", f"Broker gazduit activ pe {get_local_lan_ip()}:{port}"
+
+        if self.is_running:
+            self.stop()
+
+        if is_broker_listening(port):
+            return "existing", f"Exista deja un broker pe portul {port}; ma conectez la el"
+
+        ready = threading.Event()
+        err_holder: list[str] = []
+        loop = asyncio.new_event_loop()
+        broker = LocalMqttBroker(host=host, port=port)
+
+        def _worker() -> None:
+            asyncio.set_event_loop(loop)
+            try:
+                loop.run_until_complete(broker.start())
+                ready.set()
+                loop.run_forever()
+            except OSError as exc:
+                err_holder.append(str(exc))
+                ready.set()
+            finally:
+                try:
+                    loop.run_until_complete(broker.stop())
+                except Exception:
+                    pass
+                loop.close()
+
+        thread = threading.Thread(target=_worker, name=f"embedded-mqtt-{port}", daemon=True)
+        thread.start()
+        ready.wait(timeout=3.0)
+
+        if err_holder:
+            return "error", f"Nu am putut porni brokerul pe :{port} ({err_holder[0]})"
+
+        self._loop = loop
+        self._thread = thread
+        self._broker = broker
+        self.running_port = port
+        return "started", f"Broker gazduit pe {get_local_lan_ip()}:{port} (LAN)"
+
+    def stop(self) -> None:
+        """Opreste curat brokerul integrat daca a fost pornit de aceasta aplicatie."""
+        if self._loop is not None and self._thread is not None and self._thread.is_alive():
+            if self._broker is not None:
+                try:
+                    asyncio.run_coroutine_threadsafe(self._broker.stop(), self._loop).result(timeout=2.0)
+                except Exception:
+                    pass
+            try:
+                self._loop.call_soon_threadsafe(self._loop.stop)
+            except Exception:
+                pass
+            self._thread.join(timeout=2.0)
+        self._loop = None
+        self._thread = None
+        self._broker = None
+        self.running_port = None
 
 
 def main() -> None:
