@@ -1,88 +1,137 @@
 # Aplicație IoT MQTT — Monitorizarea gradului de irigare și efectuarea irigării pentru o cultură de cereale
 
-Proiect software în **Python + Tkinter + Matplotlib + `paho-mqtt`**, conceput pentru o echipă de **4 studenți** (**1 Publisher** + **3 Subscriberi**), cu comunicare **unidirecțională** prin protocolul MQTT în rețea locală (LAN) sau pe un singur laptop pentru testare.
+Sistem software distribuit în **Python 3.11+ / 3.13** (**Tkinter + Matplotlib + `paho-mqtt`**), proiectat pentru o echipă de **4 studenți** (**1 Publisher + 3 Subscriberi**), cu dialog **strict unidirecțional** prin protocolul **MQTT 3.1.1** pe laptopuri conectate în rețea locală (LAN) sau pe un singur laptop pentru testare.
 
 ---
 
-## Arhitectură și împărțirea pe cei 4 studenți
+## 1. Alinierea cu cerința proiectului
+
+- **Dialog unidirecțional prin MQTT:** doar aplicația **Publisher** (`Student 1`) apelează `publish()`. Cei **3 Subscriberi** (`Studenții 2, 3 și 4`) doar primesc mesaje (`subscribe()`) și nu trimit date înapoi către Publisher.
+- **Interfață grafică pe ambele părți:**
+  - **Publisher-ul** permite configurarea pragurilor de umiditate/caniculă, tipului de cultură și stadiului de maturitate per parcelă, condițiilor meteo (temperatură, precipitații, rezervor), tipului de sol și specificului transmisiei (manual/automat, interval, QoS 0/1).
+  - **Fiecare Subscriber** are propriile controale GUI pentru specificul interogării (filtrare după parcelă și cultură, preluare praguri din Publisher sau override local, filtrare alerte, fereastră de eșantionare și metrică pe grafic).
+- **Testare flexibilă:** funcționează atât cu un broker **Mosquitto** în rețea locală, cât și cu brokerul Python pur inclus ([broker_local.py](broker_local.py)).
+
+---
+
+## 2. Arhitectura sistemului
 
 ```text
-  [Student 1: Publisher]                 [Broker MQTT :1883]              [Cei 3 Subscriberi]
-  student1_publisher_senzori.py  ──PUB──▶  broker_local.py   ──SUB──▶  student2_sub_irigare.py   (Student 2)
-                                           (sau Mosquitto)   ──SUB──▶  student3_sub_monitor.py   (Student 3)
-                                                             ──SUB──▶  student4_sub_istoric.py   (Student 4)
+  ┌─────────────────────────────────┐
+  │  Student 1 — Publisher          │
+  │  student1_publisher_senzori.py  │
+  │  • Praguri per parcelă/matur.   │
+  │  • Fizică sol + ploaie/rezervor │
+  └────────────────┬────────────────┘
+                   │ PUBLISH (JSON, QoS 0/1)
+                   │ Topic: ferma/cereale/<parcela>/telemetrie
+                   ▼
+  ┌─────────────────────────────────┐
+  │  Broker MQTT (port 1883)        │
+  │  broker_local.py sau Mosquitto  │
+  └───────┬────────┬────────┬───────┘
+          │        │        │  SUBSCRIBE (ferma/cereale/#)
+          ▼        ▼        ▼
+  ┌──────────┐ ┌──────────┐ ┌──────────┐
+  │Student 2 │ │Student 3 │ │Student 4 │
+  │ Irigare  │ │ Monitor  │ │ Istoric  │
+  │& Valve   │ │& Alerte  │ │& Grafice │
+  └──────────┘ └──────────┘ └──────────┘
 ```
 
-1. **Student 1 — Publisher (`student1_publisher_senzori.py`)**:
-   - Simulează stația de senzori din câmpul de cereale (`Parcela A/B/C`, `Grau/Porumb/Orz/Ovaz`).
-   - Permite setarea în GUI a umidității solului, temperaturii aerului, precipitațiilor, nivelului rezervorului, intervalului de transmisie (manual/automat), QoS (0/1) și simulării variației naturale a solului.
-2. **Student 2 — Subscriber 1 (`student2_sub_irigare.py`) — Efectuarea irigării**:
-   - Se abonează la telemetrie și permite configurarea filtrelor (parcelă/cultură), a pragurilor cu histerezis (pornire/oprire), debitului pompei și modului (`Automat` / `Manual`).
-   - Afișează starea pompei și electrovalvei, volumul de apă livrat (L) și jurnalul comenzilor.
-3. **Student 3 — Subscriber 2 (`student3_sub_monitor.py`) — Monitorizarea gradului de irigare & alerte**:
-   - Configurează praguri agronomice (secetă critică, optim, exces, caniculă) și filtre de afișare.
-   - Afișează carduri live per parcelă cu indice de stres hidric (0–100), diagnostic colorat și flux de alerte.
-4. **Student 4 — Subscriber 3 (`student4_sub_istoric.py`) — Istoric, grafice & raportare CSV**:
-   - Configurează filtre (parcelă, cultură, ultimele N citiri, metrică afișată, prag de referință).
-   - Afișează grafic `matplotlib` în timp real, statistici Min/Med/Max, tabel cu citirile și export în format CSV.
+### Structura mesajului JSON publicat
+
+Fiecare mesaj publicat pe `ferma/cereale/parcela_a/telemetrie` conține 17 câmpuri validate în [common/mqtt_config.py](common/mqtt_config.py):
+
+```json
+{
+  "timestamp": "2026-12-05 15:20:10",
+  "seq": 14,
+  "parcel": "Parcela A",
+  "crop": "Grau",
+  "plant_stage": "Inspicare / Inflorire",
+  "soil_type": "Lutos",
+  "soil_humidity": 44.0,
+  "humidity_threshold_min": 46.0,
+  "humidity_threshold_max": 73.0,
+  "heat_threshold": 30.0,
+  "air_temp": 24.0,
+  "rain_mm": 0.0,
+  "tank_level": 85.0,
+  "flow_rate_lpm": 25.0,
+  "irrigation_mode": "Automat",
+  "valve_open": true,
+  "query_mode": "automat"
+}
+```
 
 ---
 
-## Instalare dependențe
+## 3. Împărțirea pe cei 4 studenți & modulele aplicației
+
+| Rol | Fișier | Responsabilități principale |
+|-----|--------|-----------------------------|
+| **Student 1 (Publisher)** | `student1_publisher_senzori.py` | Control praguri de la tastatură/slider, memorie independentă per parcelă (cultură + maturitate), buton prag optim automat, simulare fizică sol/ploaie/rezervor, transmisie manuală/auto |
+| **Student 2 (Subscriber 1)** | `student2_sub_irigare.py` | Controler irigare cu histerezis per parcelă, protecție rezervor gol (`<= 5%`), mod Automat/Manual, preluare praguri din Publisher sau override local, contor apă livrată (litri) |
+| **Student 3 (Subscriber 2)** | `student3_sub_monitor.py` | Monitorizare live cu 3 carduri colorate (`Parcela A/B/C`), clasificare stare (`CRITIC`, `AVERTIZARE`, `OPTIM`, `EXCES`), indice stres hidric (`0–100`), recomandări agronomice și flux alerte |
+| **Student 4 (Subscriber 3)** | `student4_sub_istoric.py` | Istoric în `deque(maxlen=600)`, grafic Matplotlib cu interpolare cubică monotonă, linie dinamică de prag, statistici Min/Med/Max, tabel `Treeview` și export CSV |
+| **Infrastructură comună** | `broker_local.py`, `common/`, `porneste_tot_local.py` | Broker MQTT 3.1.1 (`asyncio`), schemă JSON, logică testabilă de domeniu, componente UI thread-safe și lansator local |
+
+---
+
+## 4. Matricea agronomică (Plantă × Stadiu de maturitate)
+
+Butonul **„Prag optim automat (planta + maturitate)”** din aplicația Publisher aplică profilul optim calculat de `get_optimal_thresholds(crop, plant_stage)`:
+
+| Cultură | Bază (`Infratire / Crestere`) | `Rasarire` (`+2% / +0%`) | `Inspicare / Inflorire` (`+8% / +8%`, `-2°C`) | `Coacere / Maturitate` (`-10% / -10%`, `+2°C`) |
+|---------|-------------------------------|--------------------------|-----------------------------------------------|------------------------------------------------|
+| **Grau** | 38% – 65% (canicula 32°C) | 40% – 65% (31°C) | 46% – 73% (30°C) | 28% – 55% (34°C) |
+| **Porumb** | 45% – 75% (canicula 34°C) | 47% – 75% (33°C) | 53% – 83% (32°C) | 35% – 65% (36°C) |
+| **Orz** | 32% – 60% (canicula 31°C) | 34% – 60% (30°C) | 40% – 68% (29°C) | 22% – 50% (33°C) |
+| **Ovaz** | 40% – 68% (canicula 30°C) | 42% – 68% (29°C) | 48% – 76% (28°C) | 30% – 58% (32°C) |
+
+---
+
+## 5. Instalare și rulare
+
+### Dependențe
 
 ```powershell
 pip install -r requirements.txt
 ```
 
----
+### Varianta A — Rulare rapidă pe un singur laptop (1 comandă)
 
-## Rulare pe un singur laptop (testare rapidă)
-
-**Varianta 1 — Lansare automată (1 singur terminal):**
 ```powershell
 python porneste_tot_local.py
 ```
 
-**Varianta 2 — Lansare separată (5 terminale):**
-
-1. **Brokerul MQTT local** (dacă nu aveți Mosquitto instalat):
-   ```powershell
-   python broker_local.py
-   ```
-2. **Student 1 (Publisher)**:
-   ```powershell
-   python student1_publisher_senzori.py
-   ```
-3. **Student 2 (Subscriber Irigare)**:
-   ```powershell
-   python student2_sub_irigare.py
-   ```
-4. **Student 3 (Subscriber Monitor & Alerte)**:
-   ```powershell
-   python student3_sub_monitor.py
-   ```
-5. **Student 4 (Subscriber Istoric & Grafice)**:
-   ```powershell
-   python student4_sub_istoric.py
-   ```
-
-În fiecare fereastră apăsați **Conecteaza** (implicit `127.0.0.1`, port `1883`), apoi din fereastra Student 1 trimiteți citiri manual sau porniți transmisia automată.
-
----
-
-## Rulare pe 4 laptopuri în rețea locală (LAN)
-
-1. Pe **Laptopul 1** (gazda brokerului):
-   - Porniți `python broker_local.py --host 0.0.0.0 --port 1883` (sau serviciul **Mosquitto** configurat cu `listener 1883` și `allow_anonymous true`).
-   - Aflați IP-ul laptopului în LAN cu `ipconfig` (ex: `192.168.1.42`) și permiteți portul TCP `1883` în Windows Defender Firewall.
-2. Pe toate cele **4 laptopuri**:
-   - Fiecare student pornește scriptul propriu (`student1_...` .. `student4_...`).
-   - În câmpul **IP Broker**, toți introduc IP-ul Laptopului 1 (`192.168.1.42`), port `1883`, și apasă **Conecteaza**.
-
----
-
-## Verificare automată
+### Varianta B — Rulare separată (5 terminale)
 
 ```powershell
-python -m unittest discover -s tests -v
+python broker_local.py
+python student1_publisher_senzori.py
+python student2_sub_irigare.py
+python student3_sub_monitor.py
+python student4_sub_istoric.py
+```
+
+### Varianta C — Rulare pe 4 laptopuri în rețea locală (LAN)
+
+1. Pe **Laptopul 1** (gazda brokerului):
+   - Porniți `python broker_local.py --host 0.0.0.0 --port 1883` (sau **Mosquitto** cu `listener 1883` și `allow_anonymous true`).
+   - Aflați IP-ul cu `ipconfig` (ex: `192.168.1.42`) și permiteți portul TCP `1883` în Windows Defender Firewall.
+2. Pe toate cele **4 laptopuri**:
+   - Fiecare student pornește scriptul propriu (`student1_...` – `student4_...`), introduce `192.168.1.42` în câmpul **IP Broker**, port `1883`, și apasă **Conecteaza**.
+
+---
+
+## 6. Documentație și testare automată
+
+- **Prezentare PowerPoint:** [docs/Prezentare_Proiect_Irigare_MQTT.pptx](docs/Prezentare_Proiect_Irigare_MQTT.pptx)
+- **Documentație Word:** [docs/Documentatie_Proiect_Irigare_MQTT.docx](docs/Documentatie_Proiect_Irigare_MQTT.docx)
+- **Testare automată (12 teste unitare, MQTT end-to-end și smoke-test GUI):**
+
+```powershell
+python tests/test_protocol_and_logic.py -v
 ```
