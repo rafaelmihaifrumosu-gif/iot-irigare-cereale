@@ -10,7 +10,7 @@ Sistem software distribuit în **Python 3.11+ / 3.13** (**Tkinter + Matplotlib +
 - **Interfață grafică pe ambele părți:**
   - **Publisher-ul** permite configurarea pragurilor de umiditate/caniculă, tipului de cultură și stadiului de maturitate per parcelă, condițiilor meteo (temperatură, precipitații, rezervor), tipului de sol și specificului transmisiei (manual/automat, interval, QoS 0/1).
   - **Fiecare Subscriber** are propriile controale GUI pentru specificul interogării (filtrare după parcelă și cultură, preluare praguri din Publisher sau override local, filtrare alerte, fereastră de eșantionare și metrică pe grafic).
-- **Testare flexibilă & broker integrat:** fiecare aplicație include direct în bara de conexiune opțiunea **„Gazduieste broker MQTT local pe acest laptop (0.0.0.0)”** (activă implicit pe **Student 1 – Publisher**, debifată implicit pe **Studenții 2, 3 și 4**). La conectare, dacă portul `1883` este liber, aplicația pornește automat brokerul în fundal pe `0.0.0.0` și afișează IP-ul LAN al laptopului; dacă există deja un broker activ (ex. Mosquitto sau alt student), se conectează la el fără conflict de port. Opțional rămâne disponibil și `broker_local.py` standalone.
+- **Testare flexibilă & broker integrat:** fiecare aplicație include direct în bara de conexiune opțiunea **„Gazduieste broker MQTT local pe acest laptop (0.0.0.0)”** (activă implicit pe **Student 1 – Publisher**, debifată implicit pe **Studenții 2, 3 și 4**). La conectare, dacă portul `1883` este liber, aplicația pornește automat brokerul în fundal pe `0.0.0.0` și afișează IP-ul LAN al laptopului; dacă există deja un broker activ (ex. Mosquitto sau alt student), se conectează la el fără conflict de port. Opțional rămâne disponibil și [src/broker_local.py](src/broker_local.py) standalone.
 
 ---
 
@@ -41,7 +41,7 @@ Sistem software distribuit în **Python 3.11+ / 3.13** (**Tkinter + Matplotlib +
 
 ### Structura mesajului JSON publicat
 
-Fiecare mesaj publicat pe `ferma/cereale/parcela_a/telemetrie` conține 17 câmpuri validate în [common/mqtt_config.py](common/mqtt_config.py):
+Fiecare mesaj publicat pe `ferma/cereale/parcela_a/telemetrie` conține 17 câmpuri validate în [src/common/mqtt_config.py](src/common/mqtt_config.py):
 
 ```json
 {
@@ -71,11 +71,11 @@ Fiecare mesaj publicat pe `ferma/cereale/parcela_a/telemetrie` conține 17 câmp
 
 | Rol | Fișier | Responsabilități principale |
 |-----|--------|-----------------------------|
-| **Student 1 (Publisher)** | `student1_publisher_senzori.py` | Control praguri de la tastatură/slider, memorie independentă per parcelă (cultură + maturitate), buton prag optim automat, simulare fizică sol/ploaie/rezervor, transmisie manuală/auto |
-| **Student 2 (Subscriber 1)** | `student2_sub_irigare.py` | Controler irigare cu histerezis per parcelă, protecție rezervor gol (`<= 5%`), mod Automat/Manual, preluare praguri din Publisher sau override local, contor apă livrată (litri) |
-| **Student 3 (Subscriber 2)** | `student3_sub_monitor.py` | Monitorizare live cu 3 carduri colorate (`Parcela A/B/C`), clasificare stare (`CRITIC`, `AVERTIZARE`, `OPTIM`, `EXCES`), indice stres hidric (`0–100`), recomandări agronomice și flux alerte |
-| **Student 4 (Subscriber 3)** | `student4_sub_istoric.py` | Istoric în `deque(maxlen=600)`, grafic Matplotlib cu interpolare cubică monotonă, linie dinamică de prag, statistici Min/Med/Max, tabel `Treeview` și export CSV |
-| **Infrastructură comună** | `broker_local.py`, `common/`, `porneste_tot_local.py` | Broker MQTT 3.1.1 (`asyncio`), schemă JSON, logică testabilă de domeniu, componente UI thread-safe și lansator local |
+| **Student 1 (Publisher)** | `src/student1_publisher_senzori.py` | Control praguri de la tastatură/slider, memorie independentă per parcelă (cultură + maturitate), buton prag optim automat, simulare fizică sol/ploaie/rezervor, transmisie manuală/auto |
+| **Student 2 (Subscriber 1)** | `src/student2_sub_irigare.py` | Controler irigare cu histerezis per parcelă, protecție rezervor gol (`<= 5%`), mod Automat/Manual, preluare praguri din Publisher sau override local, contor apă livrată (litri) |
+| **Student 3 (Subscriber 2)** | `src/student3_sub_monitor.py` | Monitorizare live cu 3 carduri colorate (`Parcela A/B/C`), clasificare stare (`CRITIC`, `AVERTIZARE`, `OPTIM`, `EXCES`), indice stres hidric (`0–100`), recomandări agronomice și flux alerte |
+| **Student 4 (Subscriber 3)** | `src/student4_sub_istoric.py` | Istoric în `deque(maxlen=600)`, grafic Matplotlib cu interpolare cubică monotonă, linie dinamică de prag, statistici Min/Med/Max, tabel `Treeview` și export CSV |
+| **Infrastructură comună** | `src/broker_local.py`, `src/common/`, `src/porneste_tot_local.py` | Broker MQTT 3.1.1 (`asyncio`), schemă JSON, logică testabilă de domeniu, componente UI thread-safe și lansator local |
 
 ---
 
@@ -94,15 +94,15 @@ Butonul **„Prag optim automat (planta + maturitate)”** din aplicația Publis
 
 ## 5. Instalare și rulare
 
-### Varianta 0 — Executabile Windows standalone (`dist/*.exe`, fără instalare Python)
+### Varianta 0 — Executabile Windows standalone (direct în rădăcină & GitHub Releases, fără instalare Python)
 
-În folderul `dist/` sunt incluse executabilele precompilate (cu broker MQTT integrat în fiecare aplicație):
-- `dist/student1_publisher_senzori.exe` — are bifa **„Gazduieste broker MQTT local pe acest laptop (0.0.0.0)”** activată implicit; pe Laptopul 1 pornește automat brokerul și afișează IP-ul LAN direct în interfață (nu mai este nevoie de `broker_local.exe` separat!)
-- `dist/student2_sub_irigare.exe`, `dist/student3_sub_monitor.exe`, `dist/student4_sub_istoric.exe` — bifa este debifată implicit; colegii introduc IP-ul afișat pe Laptopul 1 și apasă **Conecteaza**
-- `dist/porneste_tot_local.exe` — pornește dintr-un singur click toate cele 4 aplicații pe același laptop (primul student cu bifa activă găzduiește automat brokerul, restul se conectează la `127.0.0.1`)
-- `dist/broker_local.exe` — broker standalone opțional (pentru rulare dedicată din terminal sau mod headless)
+Executabilele precompilate sunt disponibile direct în rădăcina repository-ului (și în secțiunea **Releases** de pe GitHub), cu broker MQTT integrat în fiecare aplicație:
+- `student1_publisher_senzori.exe` — are bifa **„Gazduieste broker MQTT local pe acest laptop (0.0.0.0)”** activată implicit; pe Laptopul 1 pornește automat brokerul și afișează IP-ul LAN direct în interfață (nu mai este nevoie de `broker_local.exe` separat!)
+- `student2_sub_irigare.exe`, `student3_sub_monitor.exe`, `student4_sub_istoric.exe` — bifa este debifată implicit; colegii introduc IP-ul afișat pe Laptopul 1 și apasă **Conecteaza**
+- `porneste_tot_local.exe` — pornește dintr-un singur click toate cele 4 aplicații pe același laptop (primul student cu bifa activă găzduiește automat brokerul, restul se conectează la `127.0.0.1`)
+- `broker_local.exe` — broker standalone opțional (pentru rulare dedicată din terminal sau mod headless)
 
-### Dependențe (pentru rulare din surse `.py`)
+### Dependențe (pentru rulare din surse `src/*.py`)
 
 ```powershell
 pip install -r requirements.txt
@@ -111,16 +111,16 @@ pip install -r requirements.txt
 ### Varianta A — Rulare rapidă pe un singur laptop (1 comandă)
 
 ```powershell
-python porneste_tot_local.py
+python src/porneste_tot_local.py
 ```
 
 ### Varianta B — Rulare separată din surse (4 terminale)
 
 ```powershell
-python student1_publisher_senzori.py
-python student2_sub_irigare.py
-python student3_sub_monitor.py
-python student4_sub_istoric.py
+python src/student1_publisher_senzori.py
+python src/student2_sub_irigare.py
+python src/student3_sub_monitor.py
+python src/student4_sub_istoric.py
 ```
 *(Student 1 pornește automat brokerul integrat la conectare; dacă aveți deja Mosquitto pornit pe `:1883`, aplicațiile îl folosesc automat fără conflict de port.)*
 
